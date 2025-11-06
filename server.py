@@ -47,7 +47,7 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="copy_paste",
             description=(
-                "PREFERRED for DUPLICATING similar code/config when you want to KEEP the original. "
+                "Use this tool (copy_paste) if you are DUPLICATING similar code/config when you want to KEEP the original. "
                 "Copy a section of text and paste it elsewhere in the same or different file. "
                 "NOTE: If you're MOVING/REFACTORING code (removing from one place and adding to another), use cut_paste instead. "
                 "ALWAYS prefer this over generating similar content manually."
@@ -88,7 +88,7 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="cut_paste",
             description=(
-                "PREFERRED for MOVING/REFACTORING code from one location to another. "
+                "Use this tool (cut-paste) if you are MOVING/REFACTORING code from one location to another. "
                 "Cut (move) a section of text from source location and paste into target location, removing the original. "
             ),
             inputSchema={
