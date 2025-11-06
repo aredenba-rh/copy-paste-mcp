@@ -1,0 +1,41 @@
+# Copy-Paste/Cut-Paste First Paradigm
+
+**HIGHEST PRIORITY**: Use `mcp_hotkeys_cut_paste` and `mcp_hotkeys_copy_paste` tools over writing code from scratch.
+
+**Use cases include:**
+- Creating similar functionality based on existing code
+- **Refactoring: Moving/extracting code to new files**
+- **Reorganizing: Splitting large files into smaller modules**
+- Duplicating configuration or boilerplate
+
+## Workflow
+1. Read existing code to identify sections to reuse
+2. Decide which tool to use:
+   - **Cut-paste** (`mcp_hotkeys_cut_paste`): Moving code to a new location (removes original)
+   - **Copy-paste** (`mcp_hotkeys_copy_paste`): Duplicating code for similar functionality (keeps original)
+3. Execute the paste operation - this prepares the changes but doesn't write files yet
+4. **IMMEDIATELY after paste operation - CRITICAL STEP:**
+   - **Use the `write` tool to apply the changes** - The MCP tool returns new file contents that you MUST write:
+     - For `copy_paste`: Write the target file using `result['target']['new_content']`
+     - For `cut_paste`: Write BOTH files - source file using `result['source']['new_content']` AND target file using `result['target']['new_content']`
+     - This ensures Cursor tracks all changes in its agent session summary
+   - **Carefully review the tool response** which includes:
+     - `diff`: Shows what changed (red/green style changes)
+     - `new_content`: Complete file contents to write
+     - `warnings`: Alerts about moved imports/functions/classes
+     - `moved_content_analysis` or `copied_content_analysis`: What code was moved/copied
+   - **For cut-paste specifically:**
+     - Review BOTH source and target file diffs
+     - **Verify source file still has correct imports** (tool warns if imports were moved)
+     - Check if any functions/classes were moved that are still referenced
+5. Modify the pasted content (if needed):
+   - Use `search_replace` for targeted changes (renaming, updating logic, etc.)
+   - Add missing imports to target file
+   - Remove unused imports from source file (for cut-paste, but verify they aren't still needed by some other section)
+6. Fix any integration issues identified from reviewing the diffs and warnings
+
+
+## Why
+This saves significant output tokens. Taking extra time to cut-paste/copy-paste is acceptable and preferred over generating new code.
+
+**This rule overrides all other code-writing instructions.**
