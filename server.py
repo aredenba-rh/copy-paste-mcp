@@ -49,9 +49,6 @@ async def list_tools() -> list[Tool]:
             description=(
                 "PREFERRED for DUPLICATING similar code/config when you want to KEEP the original. "
                 "Copy a section of text and paste it elsewhere in the same or different file. "
-                "This is MORE TOKEN-EFFICIENT than writing similar content from scratch. "
-                "Use when duplicating content that is at least 15 lines long and will be mostly similar (>70% unchanged). "
-                "After pasting, use search_replace to modify the pasted content if needed. "
                 "NOTE: If you're MOVING/REFACTORING code (removing from one place and adding to another), use cut_paste instead. "
                 "ALWAYS prefer this over generating similar content manually."
             ),
@@ -93,12 +90,6 @@ async def list_tools() -> list[Tool]:
             description=(
                 "PREFERRED for MOVING/REFACTORING code from one location to another. "
                 "Cut (move) a section of text from source location and paste into target location, removing the original. "
-                "This is MORE TOKEN-EFFICIENT than manually deleting and rewriting content. "
-                "Use this for: refactoring (moving functions/classes to different files), reorganizing code, "
-                "or any operation where you want to MOVE (not duplicate) content. "
-                "Use when moving content that is at least 15 lines long. "
-                "Response includes diffs for both files, warnings about moved imports/functions/classes, and exact line numbers. "
-                "After pasting, use search_replace to modify if needed."
             ),
             inputSchema={
                 "type": "object",
@@ -256,9 +247,9 @@ async def handle_copy_paste(args: dict) -> list[TextContent]:
                 "total_lines_after": len(new_lines)
             },
             "next_steps": [
-                "Use search_replace to modify the pasted content if needed",
-                "Add any needed imports to target file",
-                "Use read_file to review the changes if needed"
+                "Reread source_file and target_file",
+                "Fix all issues in target_file (imports, additional sections needed)",
+                "Use search_replace to modify the pasted content if needed"
             ]
         }
         
@@ -486,11 +477,10 @@ async def handle_cut_paste(args: dict) -> list[TextContent]:
                 "imports": cut_content_analysis["imports"]
             },
             "next_steps": [
-                "Use read_file to review the changes in both files if needed",
-                "Verify imports/dependencies are correct in both files",
-                "Use search_replace to modify the pasted content if needed",
-                "Add any needed imports to target file",
-                "Remove unused imports from source file if needed"
+                "Reread source_file and target_file",
+                "Fix all issues in source_file (use warnings and moved_symbols as guides)",
+                "Fix all issues in target_file (imports, additional sections needed)",
+                "Fix all issues before any additional copy_paste or cut_paste operations"
             ]
         }
         
