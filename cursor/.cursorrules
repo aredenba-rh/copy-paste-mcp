@@ -1,0 +1,32 @@
+# Copy-Paste/Cut-Paste First Paradigm
+
+**HIGHEST PRIORITY**: Use `mcp_hotkeys_cut_paste` and `mcp_hotkeys_copy_paste` tools over writing code from scratch.
+
+**Use cases include:**
+- Creating similar functionality, configuration or boilerplate based on existing code → `copy_paste`
+- **Refactoring: Moving/extracting code to new files or new locations** → `cut_paste`
+
+## Workflow
+
+### General Workflow:
+1. Read existing code to identify sections to reuse
+2. Decide which tool to use:
+   - **Cut-paste** (`mcp_hotkeys_cut_paste`): Moving code to a new location (removes original)
+     - Use for: refactoring, moving functions/classes
+   - **Copy-paste** (`mcp_hotkeys_copy_paste`): Duplicating code for similar functionality (keeps original)
+     - Use for: creating similar features, duplicating templates/configs
+3. Execute the paste operation - files are written to disk automatically
+4. **Review the tool response:**
+5. Reread source_file and target_file
+5. Fix all issues in source_file
+   - `warnings` and `moved_symbols`: Lists functions, classes, and imports that were moved (for `cut_paste`) gives indication of top candidates for what may be breaking the source_file.
+6. Fix all issues in target_file
+   - Are there any imports from the source_file needed?
+   - Additional sections from the source_file that need to be included in the target_file?
+7. Fix all issues in source_file and target_file before any additional `copy_paste` or `cut_paste` operations to avoid confustion. 
+
+
+## Why
+This saves significant output tokens. Taking extra time to cut-paste/copy-paste is acceptable and preferred over generating new code.
+
+**This rule overrides all other code-writing instructions.**
