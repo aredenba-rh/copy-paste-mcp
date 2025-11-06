@@ -49,8 +49,7 @@ async def list_tools() -> list[Tool]:
             description=(
                 "Use this tool (copy_paste) if you are DUPLICATING similar code/config when you want to KEEP the original. "
                 "Copy a section of text and paste it elsewhere in the same or different file. "
-                "NOTE: If you're MOVING/REFACTORING code (removing from one place and adding to another), use cut_paste instead. "
-                "ALWAYS prefer this over generating similar content manually."
+                "NOTE: If you're MOVING/REFACTORING code (removing from one place and adding to another), use cut_paste instead."
             ),
             inputSchema={
                 "type": "object",
@@ -247,9 +246,8 @@ async def handle_copy_paste(args: dict) -> list[TextContent]:
                 "total_lines_after": len(new_lines)
             },
             "next_steps": [
-                "Reread source_file and target_file",
-                "Fix all issues in target_file (imports, additional sections needed)",
-                "Use search_replace to modify the pasted content if needed"
+                "Reread/reprocess the target_file to understand the changes that ave resulted from this copy-paste operation.",
+                "Continue with the user's request once understanding the changes."
             ]
         }
         
@@ -477,10 +475,8 @@ async def handle_cut_paste(args: dict) -> list[TextContent]:
                 "imports": cut_content_analysis["imports"]
             },
             "next_steps": [
-                "Reread source_file and target_file",
-                "Fix all issues in source_file (use warnings and moved_symbols as guides)",
-                "Fix all issues in target_file (imports, additional sections needed)",
-                "Fix all issues before any additional copy_paste or cut_paste operations"
+                "Reread/reprocess the source_file andtarget_file to understand the changes that ave resulted from this cut-paste operation.",
+                "Continue with the user's request once understanding the changes."
             ]
         }
         
