@@ -13,26 +13,17 @@
 2. Decide which tool to use:
    - **Cut-paste** (`mcp_hotkeys_cut_paste`): Moving code to a new location (removes original)
    - **Copy-paste** (`mcp_hotkeys_copy_paste`): Duplicating code for similar functionality (keeps original)
-3. Execute the paste operation - this prepares the changes but doesn't write files yet
-4. **IMMEDIATELY after paste operation - CRITICAL STEP:**
-   - **Use the `write` tool to apply the changes** - The MCP tool returns new file contents that you MUST write:
-     - For `copy_paste`: Write the target file using `result['target']['new_content']`
-     - For `cut_paste`: Write BOTH files - source file using `result['source']['new_content']` AND target file using `result['target']['new_content']`
-     - This ensures Cursor tracks all changes in its agent session summary
-   - **Carefully review the tool response** which includes:
-     - `diff`: Shows what changed (red/green style changes)
-     - `new_content`: Complete file contents to write
-     - `warnings`: Alerts about moved imports/functions/classes
-     - `moved_content_analysis` or `copied_content_analysis`: What code was moved/copied
-   - **For cut-paste specifically:**
-     - Review BOTH source and target file diffs
-     - **Verify source file still has correct imports** (tool warns if imports were moved)
-     - Check if any functions/classes were moved that are still referenced
+3. Execute the paste operation - files are written to disk automatically
+4. **Review the tool response:**
+   - Confirm the line ranges where content was copied/moved
+   - `warnings`: Alerts about moved imports/functions/classes (for cut-paste)
+   - `moved_symbols`: Lists functions, classes, and imports that were moved (for cut-paste)
 5. Modify the pasted content (if needed):
+   - Use `read_file` to review the changes in the affected files
    - Use `search_replace` for targeted changes (renaming, updating logic, etc.)
    - Add missing imports to target file
-   - Remove unused imports from source file (for cut-paste, but verify they aren't still needed by some other section)
-6. Fix any integration issues identified from reviewing the diffs and warnings
+   - Remove unused imports from source file (make sure they are truly unused)
+6. Fix any integration issues identified from reviewing the warnings and moved_symbols
 
 
 ## Why

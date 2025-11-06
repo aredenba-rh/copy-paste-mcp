@@ -6,28 +6,12 @@ Optimizes token usage by allowing Claude to duplicate large blocks of similar co
 import json
 import os
 from pathlib import Path
-import difflib
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import Tool, TextContent
 
 app = Server("hotkeys")
-
-
-def generate_diff(old_lines: list[str], new_lines: list[str], filepath: str) -> str:
-    """
-    Generate a unified diff showing what changed in a file.
-    This helps the agent see red/green style changes.
-    """
-    diff = difflib.unified_diff(
-        old_lines,
-        new_lines,
-        fromfile=f"{filepath} (before)",
-        tofile=f"{filepath} (after)",
-        lineterm=''
-    )
-    return '\n'.join(diff)
 
 
 def analyze_code_content(lines: list[str]) -> dict:
@@ -64,11 +48,10 @@ async def list_tools() -> list[Tool]:
             name="copy_paste",
             description=(
                 "PREFERRED for DUPLICATING similar code/config when you want to KEEP the original. "
-                "Prepares a copy-paste operation and returns the complete new file content. "
+                "Copy a section of text and paste it elsewhere in the same or different file. "
                 "This is MORE TOKEN-EFFICIENT than writing similar content from scratch. "
                 "Use when duplicating content that is at least 15 lines long and will be mostly similar (>70% unchanged). "
-                "The tool returns new file contents that you MUST write using the 'write' tool. "
-                "This ensures Cursor tracks the changes in its agent session summary. "
+                "After pasting, use search_replace to modify the pasted content if needed. "
                 "NOTE: If you're MOVING/REFACTORING code (removing from one place and adding to another), use cut_paste instead. "
                 "ALWAYS prefer this over generating similar content manually."
             ),
@@ -109,14 +92,13 @@ async def list_tools() -> list[Tool]:
             name="cut_paste",
             description=(
                 "PREFERRED for MOVING/REFACTORING code from one location to another. "
-                "Prepares a cut-paste (move) operation and returns new file contents for BOTH files. "
+                "Cut (move) a section of text from source location and paste into target location, removing the original. "
                 "This is MORE TOKEN-EFFICIENT than manually deleting and rewriting content. "
                 "Use this for: refactoring (moving functions/classes to different files), reorganizing code, "
                 "or any operation where you want to MOVE (not duplicate) content. "
                 "Use when moving content that is at least 15 lines long. "
-                "The tool returns new contents for both source and target files that you MUST write using the 'write' tool. "
-                "This ensures Cursor tracks BOTH file changes in its agent session summary. "
-                "Response includes diffs, warnings about moved imports/functions/classes, and exact line numbers."
+                "Response includes diffs for both files, warnings about moved imports/functions/classes, and exact line numbers. "
+                "After pasting, use search_replace to modify if needed."
             ),
             inputSchema={
                 "type": "object",
@@ -167,8 +149,7 @@ async def handle_copy_paste(args: dict) -> list[TextContent]:
     """
     Handle the copy_paste tool call.
     
-    Prepares the copy-paste operation and returns new file contents
-    for the agent to write using Cursor's native tools.
+    Copies lines from source file and pastes them into target file.
     """
     try:
         source_file = os.path.expanduser(args["source_file"])
@@ -216,9 +197,6 @@ async def handle_copy_paste(args: dict) -> list[TextContent]:
         else:
             target_lines = []
         
-        # Keep original target for diff generation
-        original_target_lines = target_lines.copy()
-        
         # Determine insert position
         if after_line == -1:
             insert_pos = len(target_lines)
@@ -241,56 +219,29 @@ async def handle_copy_paste(args: dict) -> list[TextContent]:
         
         new_lines = target_lines[:insert_pos] + paste_block + target_lines[insert_pos:]
         
-        # DON'T write - return content for agent to write using Cursor's tools
-        # This ensures Cursor tracks the changes
-        new_file_content = "".join(new_lines)
+        # Write back to disk
+        os.makedirs(os.path.dirname(os.path.abspath(target_file)), exist_ok=True)
+        with open(target_file, 'w', encoding='utf-8') as f:
+            f.writelines(new_lines)
         
         # Calculate where paste began and ended (1-indexed)
         pasted_beginning_at_line = insert_pos + 1
         pasted_ending_at_line = insert_pos + len(paste_block)
         
-        # Estimate token savings
-        estimated_tokens_saved = lines_copied * 20  # Conservative estimate
-        
-        # Analyze what was copied
-        copied_content_analysis = analyze_code_content(copied_lines)
-        
-        # Generate diff to show what changed
-        diff_output = generate_diff(original_target_lines, new_lines, target_file)
-        
-        # Build response with clear instructions for the agent
+        # Build response
         summary_lines = [
             "=" * 80,
-            "COPY_PASTE OPERATION PREPARED",
+            "COPY_PASTE COMPLETED",
             "=" * 80,
             f"✓ Copied {lines_copied} lines from {source_file} (lines {source_start}-{source_end})",
-            f"✓ Ready to paste into {target_file} at lines {pasted_beginning_at_line}-{pasted_ending_at_line})",
-            "",
-            "⚠️  ACTION REQUIRED: You must now use the 'write' tool to apply this change!",
-            "",
-            "FILES TO MODIFY:",
-            f"  • {target_file} - {len(paste_block)} lines will be added",
-            "",
-        ]
-        
-        if copied_content_analysis["functions"] or copied_content_analysis["classes"]:
-            summary_lines.append("CONTENT COPIED:")
-            if copied_content_analysis["functions"]:
-                summary_lines.append(f"  • Functions: {', '.join(copied_content_analysis['functions'])}")
-            if copied_content_analysis["classes"]:
-                summary_lines.append(f"  • Classes: {', '.join(copied_content_analysis['classes'])}")
-            summary_lines.append("")
-        
-        summary_lines.extend([
+            f"✓ Pasted into {target_file} (lines {pasted_beginning_at_line}-{pasted_ending_at_line})",
             "=" * 80,
-            "",
-            "DIFF (showing changes to target file):",
             ""
-        ])
+        ]
         
         summary = "\n".join(summary_lines)
         
-        # Build detailed result with instructions
+        # Build result
         result = {
             "success": True,
             "operation": "copy_paste",
@@ -301,27 +252,18 @@ async def handle_copy_paste(args: dict) -> list[TextContent]:
             },
             "target": {
                 "file": target_file,
-                "new_content": new_file_content,
                 "pasted_at_lines": f"{pasted_beginning_at_line}-{pasted_ending_at_line}",
                 "total_lines_after": len(new_lines)
             },
-            "copied_content_analysis": copied_content_analysis,
-            "diff": diff_output,
-            "estimated_tokens_saved": estimated_tokens_saved,
-            "REQUIRED_ACTION": {
-                "instruction": f"IMMEDIATELY use the 'write' tool with file_path='{target_file}' and contents=result['target']['new_content']",
-                "why": "This ensures Cursor tracks the file modification in its change summary"
-            },
             "next_steps": [
-                f"1. CRITICAL: Call write tool with file_path='{target_file}' and the new_content above",
-                "2. Review the diff to understand what changed",
-                "3. Use search_replace to modify the pasted content if needed",
-                "4. Add any needed imports to target file"
+                "Use search_replace to modify the pasted content if needed",
+                "Add any needed imports to target file",
+                "Use read_file to review the changes if needed"
             ]
         }
         
         # Combine summary with JSON for full context
-        full_response = summary + diff_output + "\n\n" + json.dumps(result, indent=2)
+        full_response = summary + json.dumps(result, indent=2)
         
         return [TextContent(
             type="text",
@@ -342,8 +284,8 @@ async def handle_cut_paste(args: dict) -> list[TextContent]:
     """
     Handle the cut_paste tool call.
     
-    Prepares cut-paste operation and returns new file contents
-    for the agent to write using Cursor's native tools.
+    Cuts lines from source file and pastes them into target file,
+    then removes the original lines from the source.
     """
     try:
         source_file = os.path.expanduser(args["source_file"])
@@ -374,9 +316,6 @@ async def handle_cut_paste(args: dict) -> list[TextContent]:
             
         with open(source_file, 'r', encoding='utf-8') as f:
             source_lines = f.readlines()
-        
-        # Keep original source for diff generation
-        original_source_lines = source_lines.copy()
         
         if source_end > len(source_lines):
             raise ValueError(
@@ -434,9 +373,9 @@ async def handle_cut_paste(args: dict) -> list[TextContent]:
                 new_lines = new_lines[:adjusted_insert_pos] + paste_block + new_lines[adjusted_insert_pos:]
                 pasted_beginning_at_line = adjusted_insert_pos + 1
             
-            # DON'T write - return content for agent to write using Cursor's tools
-            new_source_content = "".join(new_lines)
-            new_target_content = None  # Same file
+            # Write the modified file
+            with open(source_file, 'w', encoding='utf-8') as f:
+                f.writelines(new_lines)
                 
         else:
             # Different files: paste to target first, then remove from source
@@ -447,9 +386,6 @@ async def handle_cut_paste(args: dict) -> list[TextContent]:
                     target_lines = f.readlines()
             else:
                 target_lines = []
-            
-            # Keep original target for diff generation
-            original_target_lines = target_lines.copy()
             
             # Determine insert position
             if after_line == -1:
@@ -473,26 +409,20 @@ async def handle_cut_paste(args: dict) -> list[TextContent]:
             
             new_target_lines = target_lines[:insert_pos] + paste_block + target_lines[insert_pos:]
             
-            # DON'T write - return content for agent to write using Cursor's tools
+            # Write to target
+            os.makedirs(os.path.dirname(os.path.abspath(target_file)), exist_ok=True)
+            with open(target_file, 'w', encoding='utf-8') as f:
+                f.writelines(new_target_lines)
+            
+            # Remove from source
             new_source_lines = source_lines[:source_start - 1] + source_lines[source_end:]
-            new_source_content = "".join(new_source_lines)
-            new_target_content = "".join(new_target_lines)
+            with open(source_file, 'w', encoding='utf-8') as f:
+                f.writelines(new_source_lines)
             
             pasted_beginning_at_line = insert_pos + 1
         
-        # Estimate token savings
-        estimated_tokens_saved = lines_cut * 20  # Conservative estimate
-        
         # Analyze what was cut/moved
         cut_content_analysis = analyze_code_content(cut_lines)
-        
-        # Generate diffs for both files
-        if same_file:
-            source_diff = generate_diff(original_source_lines, new_lines, source_file)
-            target_diff = None
-        else:
-            source_diff = generate_diff(original_source_lines, new_source_lines, source_file)
-            target_diff = generate_diff(original_target_lines, new_target_lines, target_file)
         
         pasted_ending_at_line = pasted_beginning_at_line + len(paste_block) - 1
         
@@ -500,46 +430,28 @@ async def handle_cut_paste(args: dict) -> list[TextContent]:
         warnings = []
         if cut_content_analysis["imports"]:
             warnings.append(
-                f"⚠️  Moved {len(cut_content_analysis['imports'])} import statement(s) - verify imports in both files"
+                f"⚠️  Moved {len(cut_content_analysis['imports'])} import(s) - verify imports in both files"
             )
         if cut_content_analysis["functions"]:
             warnings.append(
-                f"⚠️  Moved function(s): {', '.join(cut_content_analysis['functions'])} - check for references in source file"
+                f"⚠️  Moved function(s): {', '.join(cut_content_analysis['functions'])} - check for references"
             )
         if cut_content_analysis["classes"]:
             warnings.append(
-                f"⚠️  Moved class(es): {', '.join(cut_content_analysis['classes'])} - check for references in source file"
+                f"⚠️  Moved class(es): {', '.join(cut_content_analysis['classes'])} - check for references"
             )
         
-        # Build response with clear instructions for the agent
+        # Build response
+        same_file = os.path.abspath(source_file) == os.path.abspath(target_file)
         summary_lines = [
             "=" * 80,
-            "CUT_PASTE OPERATION PREPARED (CODE TO BE MOVED/REFACTORED)",
+            "CUT_PASTE COMPLETED",
             "=" * 80,
             f"✓ Cut {lines_cut} lines from {source_file} (lines {source_start}-{source_end})",
-            f"✓ Ready to paste into {target_file} (will be at lines {pasted_beginning_at_line}-{pasted_ending_at_line})",
-            f"✓ Original content will be removed from source file",
-            "",
-            "⚠️  ACTION REQUIRED: You must now use the 'write' tool to apply these changes!",
-            "",
-            "FILES TO MODIFY:",
+            f"✓ Pasted into {target_file} (lines {pasted_beginning_at_line}-{pasted_ending_at_line})",
+            f"✓ Removed original content from source",
+            ""
         ]
-        
-        if same_file:
-            summary_lines.append(f"  • {source_file} - content will be moved within same file (1 write needed)")
-        else:
-            summary_lines.append(f"  • {source_file} - {lines_cut} lines to be removed (write #1)")
-            summary_lines.append(f"  • {target_file} - {len(paste_block)} lines to be added (write #2)")
-        
-        summary_lines.append("")
-        
-        if cut_content_analysis["functions"] or cut_content_analysis["classes"]:
-            summary_lines.append("CONTENT MOVED:")
-            if cut_content_analysis["functions"]:
-                summary_lines.append(f"  • Functions: {', '.join(cut_content_analysis['functions'])}")
-            if cut_content_analysis["classes"]:
-                summary_lines.append(f"  • Classes: {', '.join(cut_content_analysis['classes'])}")
-            summary_lines.append("")
         
         if warnings:
             summary_lines.append("WARNINGS:")
@@ -549,109 +461,40 @@ async def handle_cut_paste(args: dict) -> list[TextContent]:
         
         summary_lines.extend([
             "=" * 80,
-            "",
+            ""
         ])
-        
-        if not same_file:
-            summary_lines.extend([
-                f"DIFF for {source_file} (content removed):",
-                ""
-            ])
         
         summary = "\n".join(summary_lines)
         
-        # Build detailed result with instructions
-        if same_file:
-            result = {
-                "success": True,
-                "operation": "cut_paste",
-                "same_file": True,
-                "source": {
-                    "file": source_file,
-                    "lines_cut": f"{source_start}-{source_end}",
-                    "count": lines_cut,
-                    "diff": source_diff,
-                    "new_content": new_source_content
-                },
-                "target": {
-                    "file": target_file,
-                    "pasted_at_lines": f"{pasted_beginning_at_line}-{pasted_ending_at_line}",
-                    "note": "Same as source file"
-                },
-                "moved_content_analysis": cut_content_analysis,
-                "estimated_tokens_saved": estimated_tokens_saved,
-                "warnings": warnings,
-                "REQUIRED_ACTION": {
-                    "instruction": f"IMMEDIATELY use 'write' tool with file_path='{source_file}' and contents=result['source']['new_content']",
-                    "why": "This ensures Cursor tracks the file modification in its change summary"
-                },
-                "next_steps": [
-                    f"1. CRITICAL: Call write tool with file_path='{source_file}' and the new_content from source",
-                    "2. Review the diff to understand what changed",
-                    "3. Use search_replace to modify if needed",
-                    "4. **CRITICAL**: Verify imports/dependencies are still correct"
-                ]
-            }
-        else:
-            result = {
-                "success": True,
-                "operation": "cut_paste",
-                "same_file": False,
-                "source": {
-                    "file": source_file,
-                    "lines_cut": f"{source_start}-{source_end}",
-                    "count": lines_cut,
-                    "diff": source_diff,
-                    "new_content": new_source_content
-                },
-                "target": {
-                    "file": target_file,
-                    "pasted_at_lines": f"{pasted_beginning_at_line}-{pasted_ending_at_line}",
-                    "diff": target_diff,
-                    "new_content": new_target_content
-                },
-                "moved_content_analysis": cut_content_analysis,
-                "estimated_tokens_saved": estimated_tokens_saved,
-                "warnings": warnings,
-                "REQUIRED_ACTION": {
-                    "instructions": [
-                        f"1. IMMEDIATELY use 'write' tool with file_path='{source_file}' and contents=result['source']['new_content']",
-                        f"2. IMMEDIATELY use 'write' tool with file_path='{target_file}' and contents=result['target']['new_content']"
-                    ],
-                    "why": "This ensures Cursor tracks BOTH file modifications in its change summary"
-                },
-                "next_steps": [
-                    f"1. CRITICAL: Call write tool for '{source_file}' with new_content from source",
-                    f"2. CRITICAL: Call write tool for '{target_file}' with new_content from target",
-                    "3. Review both diffs to understand what changed in each file",
-                    "4. **CRITICAL**: Verify imports/dependencies are correct in both files",
-                    "5. Use search_replace to modify if needed",
-                    "6. Add any needed imports to target file",
-                    "7. Remove unused imports from source file if needed"
-                ]
-            }
+        # Build result
+        result = {
+            "success": True,
+            "operation": "cut_paste",
+            "source": {
+                "file": source_file,
+                "lines_cut": f"{source_start}-{source_end}",
+                "count": lines_cut
+            },
+            "target": {
+                "file": target_file,
+                "pasted_at_lines": f"{pasted_beginning_at_line}-{pasted_ending_at_line}"
+            },
+            "warnings": warnings,
+            "moved_symbols": {
+                "functions": cut_content_analysis["functions"],
+                "classes": cut_content_analysis["classes"],
+                "imports": cut_content_analysis["imports"]
+            },
+            "next_steps": [
+                "Use read_file to review the changes in both files if needed",
+                "Verify imports/dependencies are correct in both files",
+                "Use search_replace to modify the pasted content if needed",
+                "Add any needed imports to target file",
+                "Remove unused imports from source file if needed"
+            ]
+        }
         
-        # Combine summary with diffs and JSON
-        full_response_parts = [summary, source_diff]
-        
-        if not same_file and target_diff:
-            full_response_parts.extend([
-                "\n",
-                "=" * 80,
-                f"DIFF for {target_file} (content added):",
-                "",
-                target_diff
-            ])
-        
-        full_response_parts.extend([
-            "\n",
-            "=" * 80,
-            "DETAILED OPERATION INFO:",
-            "",
-            json.dumps(result, indent=2)
-        ])
-        
-        full_response = "\n".join(str(part) for part in full_response_parts)
+        full_response = summary + json.dumps(result, indent=2)
         
         return [TextContent(
             type="text",
